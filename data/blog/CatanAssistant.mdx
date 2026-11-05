@@ -59,17 +59,3 @@ Everything passed offline. Then I injected the pipeline into a real game, signed
 **Equal pips, equal scores.** My first value function was a quick linear mix of victory points, production pips and hand size. In the opening it ranked three different settlement spots at exactly the same value, because they had the same pip total and I had no term for resource variety or what you could reach with a road. Catanatron ships a hand-tuned evaluation behind its strongest built-in bots, with production variety, enemy production, two-road reachability and hand synergy. I wired that in. One wrinkle: its weights are tiered by factors of a million so that argmax behaves lexicographically, which collapses to pure victory points the moment you squash it into probabilities. Re-expressing the same features in victory-point equivalents fixed the ties.
 
 Also, for anyone else automating this: Colonist's main-page Start Game button, with Beginner Mode selected, drops your account into a sticky single-player tutorial that it keeps bouncing you back into. The exit is the gear icon, then Leave Game. That cost me twenty minutes.
-
-## Why not train a model
-
-I get asked this first and I think it is the wrong first move. **There are no public neural weights for Catan.** The catanatron repo's reinforcement learning experiments ship no checkpoints, and the published papers do not release theirs. The best public model is the tuned linear evaluation that is now my default, and that plus a two-ply search already beats the easy bots I am targeting.
-
-The network scaffold is there for when the cheap wins run out: a feature extractor, a masked policy head and a four-way value head. The honest path to using it is self-play with the search producing training targets, which is days of compute and tuning rather than an evening. I would rather first lose a few games with the HUD on and learn where the evaluation is actually wrong.
-
-## What is left
-
-- The development card enum values are still a guess. No dev card was revealed during my captures, and I need a game where I buy and play one.
-- The discard prompt after a seven and incoming player-trade offers are not mapped yet.
-- The extension has run through its standalone bundle but not yet as an installed extension in my daily Chrome against a live game.
-
-The engine is 10 tests and under half a second. The extension is 6 tests replaying a captured game. Both green, which after a day of poking at an undocumented socket feels like a good place to stop.
