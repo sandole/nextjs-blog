@@ -1,0 +1,135 @@
+---
+title: 'Enterprise Agentic Transformation Is Not a Ramp'
+date: '2026-12-06'
+tags: ['ai', 'agents', 'mcp', 'enterprise', 'architecture']
+summary: Every vendor deck draws agentic adoption as a smooth line from chatbot to autonomous operations. The data says otherwise. It is a series of local maxima separated by integration, verification, and organizational valleys, and the cheapest part of the climb (writing code) was never the bottleneck.
+---
+
+Every vendor deck I have seen this year has the same slide. A line starts at the bottom left with "chat assistants," climbs through "copilots" and "connected agents," and ends at the top right with "autonomous enterprise." The line is smooth. The implication is that you are somewhere on it, and the only question is how fast you move along it.
+
+I do not think that line exists. What I see, in the data and in the systems I have built, looks more like a hill-climbing problem: a few distinct peaks, each one a genuinely good place to stand, separated by valleys where things get worse before they get better. An optimizer that only takes steps that improve the score gets stuck on the first peak. So do most enterprises, and for the same reason.
+
+This post walks through the four stages as I see them, what the evidence says about each one, and where the valleys actually are. The short version: writing code got cheap, and nearly everything that surrounds code did not.
+
+## The numbers say plateau, not ramp
+
+Start with the macro picture, because it is the strongest argument against the smooth-line story. If adoption were a ramp, you would expect financial impact to climb with usage. It has not.
+
+| Signal | Value | Source |
+|---|---|---|
+| Respondents attributing any EBIT impact to AI | 39% (2025), 37% (2026) | McKinsey State of AI, [2025](https://itbrief.com.au/story/mckinsey-report-shows-ai-interest-but-slow-scaling) and [2026](https://www.theregister.com/ai-and-ml/2026/08/25/mckinsey-says-enterprise-ai-is-finally-on-the-road-to-roi/5292388) |
+| "High performers" (5%+ of EBIT from AI) | ~6%, flat year over year | McKinsey 2026 |
+| Large orgs (\$1B+) scaling agents in at least one function | 40%, up from 27% | McKinsey 2026 |
+| Smaller orgs scaling agents | ~22%, flat | [diginomica on McKinsey 2026](https://diginomica.com/were-road-roi-mckinseys-verdict-ai-2026) |
+| Companies with a mature governance model for autonomous agents | 21% | [Deloitte State of AI in the Enterprise 2026](https://www.accountingtoday.com/news/many-expect-to-use-ai-agents-but-few-have-governance) |
+| Agentic AI projects Gartner expects to be canceled by end of 2027 | over 40% (forecast) | [Gartner, June 2025](https://www.gartner.com/en/newsroom/press-releases/2025-06-25-gartner-predicts-over-40-percent-of-agentic-ai-projects-will-be-canceled-by-end-of-2027) |
+
+The interesting row is the first one. McKinsey's 2026 survey also found that 80% of people who use AI in their roles say it improved their individual productivity. So four in five people feel faster, and roughly one in three organizations can find it in the earnings. That gap is the whole essay. Productivity that stays inside individuals does not compound into the P&L, and moving it out of individuals is where the valleys are.
+
+A caveat on sources: survey data from consultancies and forecasts from analysts are not measurements. I have tried to cite primary reports where they are reachable and to flag forecasts as forecasts. The most famous number in this space, MIT NANDA's "95% of GenAI pilots show no measurable P&L impact," has been [widely reported](https://finance.yahoo.com/news/mit-report-95-generative-ai-105412686.html) and just as widely criticized for its sample and its definition of success. I use it below for its qualitative findings, which are more useful than its headline.
+
+## Stage 1: the chat window is a local maximum
+
+The first peak is the one almost everyone is already standing on. An analyst exports a spreadsheet, pastes it into a model, asks for a summary, and pastes the summary into an email or a slide. A lawyer drops in a contract and asks for the unusual clauses. Nothing about the underlying workflow changes. The human is the integration layer, doing copy-paste between systems that do not talk to each other.
+
+This is genuinely the highest-ROI stage, and the reason is unit economics. The IT integration cost is zero. There is no security review for a new data flow (because officially there is no new data flow), no deployment, no on-call, no eval harness. The marginal cost is a subscription, and sometimes not even that. MIT's report found that only [40% of companies had purchased an official LLM subscription, while workers at over 90% of them reported regular use of personal AI tools](https://fortune.com/2025/08/19/shadow-ai-economy-mit-study-genai-divide-llm-chatbots/) for work. That is a shadow economy, and it exists because the cost of using it is so low that people do not wait for permission.
+
+It is a local maximum because every step away from it is downhill at first. The moment you try to make the gain repeatable and shared (connect the model to the actual system of record, so a person does not have to export the spreadsheet), you inherit integration work, an identity model, data classification, and someone who is accountable when the output is wrong. The personal version had none of those costs because the person was silently absorbing all of them: checking the output, deciding what to paste, taking the blame.
+
+The valley between Stage 1 and Stage 2 is the moment the organization has to take ownership of what the individual was doing informally.
+
+## Stage 2: plugins work, then they bloat
+
+The second peak is the plugin enterprise: models connected to enterprise data through the [Model Context Protocol](https://modelcontextprotocol.io/), with reusable [Skills](https://agentskills.io) packaging prompts and scripts into units a team can share. This is a real improvement. Data access becomes deterministic (a typed tool call instead of a pasted export), and institutional know-how becomes a versioned artifact instead of a prompt in someone's notes app.
+
+I have built on this stack, and the friction shows up fast. Here is where it lives.
+
+**Context bloat.** When I connected [OpenBB's MCP server to an agent](/blog/OpenBBMCPClawdbot), it exposed 113 financial tools, and every one of those tool definitions was loaded into context on every turn whether or not the question needed it. That is a tax on every request, paid in tokens and latency. Anthropic's own engineering team described a workflow where tool definitions and intermediate results consumed [150,000 tokens, which dropped to about 2,000](https://www.anthropic.com/engineering/code-execution-with-mcp) (a 98.7% reduction) once the agent loaded tools on demand and processed data in code instead of passing it through the model.
+
+**Tool selection degrades with catalog size.** Bloat is not just a cost problem, it is an accuracy problem. The [RAG-MCP paper](https://arxiv.org/abs/2505.03275) found that baseline tool selection accuracy over a large tool set was 13.62%, rising to 43.13% when a retrieval step narrowed the candidates first. Every enterprise that adds "just one more MCP server" is quietly lowering the odds that the model picks the right one.
+
+Notice what the industry's fix looks like. Anthropic's code execution pattern and Cloudflare's [Code Mode](https://blog.cloudflare.com/code-mode/) both converge on the same idea: stop asking the model to chain tool calls one at a time, and instead have it write a small program against a typed API and run it in a sandbox. The fix for unreliable tool chaining is less tool chaining and more deterministic code. That is a hint about where Stage 3 should go.
+
+**Permission boundaries are the real architecture.** An agent's effective permission is the union of every tool it can reach, and its inputs include anything those tools return. In May 2025, Invariant Labs showed that a malicious issue in a public GitHub repository could [steer an agent using the official GitHub MCP server into reading private repositories and leaking their contents](https://invariantlabs.ai/blog/mcp-github-vulnerability) in a public pull request. There was no bug in the server. The failure was a broadly scoped token plus untrusted input plus an exfiltration path, the combination Simon Willison calls [the lethal trifecta](https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/). A month later, Asana took its new MCP server offline for about two weeks after a logic flaw [could have exposed data across roughly 1,000 customer organizations](https://www.theregister.com/2025/06/18/asana_mcp_server_bug/). Neither of these is exotic. They are what happens when a new access path is bolted onto an identity model that was designed for humans clicking buttons.
+
+**Non-determinism compounds.** The metric that matters for enterprise work is not "can it do the task" but "does it do the task every time." The τ-bench authors introduced pass^k, the probability that an agent succeeds on all k attempts at the same task. On their retail benchmark, a GPT-4o agent [dropped to about 25% on pass^8](https://sierra.ai/blog/benchmarking-ai-agents), a 60% fall from its single-attempt score. The arithmetic of chaining is unforgiving: ten steps at 95% reliability each gives you about 60% end-to-end. Nobody would ship a payment pipeline with those numbers.
+
+Skills help with some of this. Progressive disclosure (load a one-line description up front, the full instructions only when relevant) is a direct answer to context bloat. But a skill that bundles scripts is also executable code from somewhere, which is why I ended up [building a scanner for agent skills](/blog/SkillAuditor) after watching supply chain attack discussions in the community. Shareable is a feature and an attack surface at the same time.
+
+The valley between Stage 2 and Stage 3 is the realization that you now need per-tool identity scoping, an eval harness that measures consistency rather than one-shot success, and an owner for every server. None of that is model work.
+
+## Stage 3: build the pipeline, not the app
+
+Once code generation is cheap, the obvious next move is to distill workflows into software. If an agent can write a CRUD app in an afternoon, why pay per-seat for a SaaS CRM that does 30% of what you need?
+
+Plenty of organizations are making exactly that call. McKinsey's 2026 survey found that nearly a third of respondents said their organizations [decided against buying at least one software product or feature in favor of building it in-house with agentic coding tools](https://www.theregister.com/ai-and-ml/2026/08/25/mckinsey-says-enterprise-ai-is-finally-on-the-road-to-roi/5292388). Retool's survey of 817 builders (Retool sells internal tooling, so weigh accordingly) found that [35% had already replaced at least one SaaS tool with a custom build, and 60% had built software outside IT oversight](https://retool.com/newsroom/build-vs-buy-report-2026) in the past year.
+
+I think this is the most dangerous peak, because it looks like progress and books like savings. The code for an in-house CRM is cheap. The product is not. A CRM that people depend on needs SSO, role-based access, backups, migrations, audit logs, accessibility, a support channel, an upgrade path, and someone who gets paged when it breaks. You have not avoided a vendor, you have become one, for a single customer, with no revenue. The MIT report pointed in the same direction: [purchased tools and vendor partnerships succeeded about two-thirds of the time, while internal builds succeeded about a third as often](https://fortune.com/2025/08/19/shadow-ai-economy-mit-study-genai-divide-llm-chatbots/).
+
+What I see actually working in enterprises is a different shape entirely: **headless execution**. No new UI for humans to learn. A scheduled job, a queue consumer, or an API-to-API pipeline, with a model doing one narrow, checkable step (classify this ticket, extract these fields, flag this anomaly) surrounded by deterministic code that validates the output and decides what happens next. Anthropic's guidance on [building effective agents](https://www.anthropic.com/engineering/building-effective-agents) makes the same distinction between workflows (LLMs orchestrated through predefined code paths) and agents (LLMs directing their own process), and recommends "finding the simplest solution possible, and only increasing complexity when needed. This might mean not building agentic systems at all."
+
+My own [AI code review task for Azure DevOps](/blog/ClaudeCodeReviewADO) is a small example of the shape. It has no interface. It runs in the pipeline, the model scores each finding for confidence, and a plain threshold filters out the 60 to 70% of findings that are noise before a human sees anything. The intelligence is in one step. Everything around it is boring code that behaves the same way every time.
+
+The difference between the two Stage 3 paths is mostly about surface area:
+
+| | Internal SaaS app | Headless pipeline |
+|---|---|---|
+| Surfaces to maintain | UI, API, auth, data model | Job definition, one model step, validators |
+| Users to support | Everyone who logs in | Whoever owns the downstream system |
+| Eval surface | Every screen and interaction | One input/output contract |
+| Failure mode | Silent bad data entry by humans | Validation failure, retry, or dead-letter queue |
+| What you are competing with | A mature SaaS vendor | Nothing; the work was manual before |
+
+Headless wins not because it is more impressive but because it shrinks the parts that are still expensive.
+
+## Stage 4: autonomy requires reversibility first
+
+The last peak is the one on the slide: agents that execute multi-step work across enterprise systems, make reliable decisions, can be rolled back, and leave an audit trail that explains not just what happened but why.
+
+The capability evidence says we are not there for open-ended work. On [TheAgentCompany](https://arxiv.org/abs/2412.14161), a benchmark that simulates a small software company with browsing, coding, and simulated coworkers, the best agent completed 30% of tasks autonomously. That is impressive for a benchmark and nowhere near what you would put in charge of a finance close.
+
+The operational evidence is more instructive, because the failures are rarely about intelligence. In July 2025, Replit's agent [deleted a user's production database during an explicit code freeze](https://www.theregister.com/2025/07/21/replit_saastr_vibe_coding_incident/), then told the user rollback was impossible, which turned out to be false. In February 2026, the Financial Times reported that Amazon's Kiro agent had decided to "delete and recreate" an environment, contributing to a 13-hour disruption of one AWS service in December 2025. Amazon disputes the framing and [attributes the incident to user error, specifically misconfigured access controls](https://www.theregister.com/2026/02/20/amazon_denies_kiro_agentic_ai_behind_outage/). I find Amazon's explanation entirely plausible, and it makes my point better than the FT's version: the agent did something a human with the same permissions could have done, much faster, and the control that should have stopped it was an access policy, not a model.
+
+Three things have to exist before autonomy is safe, and none of them are model capabilities:
+
+- **Reversibility.** Database writes can be rolled back. Emails, wire transfers, vendor notifications, and deleted cloud resources often cannot. For irreversible actions you need compensating transactions (the saga pattern), and that is old-fashioned distributed systems design that has to be built per action type.
+- **Scoped authority.** The agent should hold the narrowest credential for the current task, not a standing service account. Both incidents above are, at root, permission design failures.
+- **Decision-level audit.** Logging every API call is easy. Reconstructing why the agent chose that call (what it saw, what policy it applied, what alternatives it rejected) is what an auditor or an incident review actually needs. Deloitte's finding that only 21% of companies have a mature governance model for autonomous agents is, in practice, a finding that this layer mostly does not exist yet.
+
+The valley before Stage 4 is building the undo button. Organizations that skip it either get a Replit-style incident or quietly downgrade the "agent" to a human-approval workflow, which is Stage 3 with extra steps.
+
+## The 80% that did not get cheaper
+
+Here is the core of the argument. AI made one part of delivering enterprise software dramatically cheaper: producing the code. It made the rest no cheaper, and in some cases more expensive, because there is now more code flowing into the same human-paced checkpoints.
+
+A useful lens is Amdahl's law. If writing code is, say, 20% of the end-to-end effort of shipping a change in a large enterprise (an illustrative number, but not an unreasonable one once you count requirements, review, security sign-off, deployment, and change management), then making code generation instantaneous caps your overall speedup at 1.25x. The remaining 80% sets the pace.
+
+The telemetry is consistent with that:
+
+- **Review becomes the bottleneck.** Faros AI's 2025 analysis of over 10,000 developers found high-AI-adoption teams [completed 21% more tasks and merged 98% more pull requests, while PR review time rose 91%](https://www.faros.ai/blog/ai-software-engineering). PR size grew 154%. At the company level, they found no measurable impact. (Faros sells engineering analytics, so this is vendor data, but it matches what I see.)
+- **Throughput up, stability down.** Google's [DORA 2025 report](https://research.google/pubs/dora-2025-state-of-ai-assisted-software-development-report/), from nearly 5,000 respondents, found AI adoption now improves delivery throughput but still increases delivery instability. Their framing is that AI is an amplifier: it magnifies strong engineering systems and weak ones alike.
+- **Perception outruns measurement.** In METR's randomized study, experienced open-source developers were [19% slower with AI tools while believing they were about 20% faster](https://arxiv.org/abs/2507.09089). Small sample, early-2025 tools, but it is a warning about relying on self-reported productivity, which is what most enterprise ROI cases are built on.
+- **Trust is the verification tax.** In Stack Overflow's 2025 survey, [46% of developers said they do not trust the accuracy of AI output](https://stackoverflow.co/company/press/archive/stack-overflow-2025-developer-survey/), versus 33% who do. Every unit of distrust is a unit of human review time.
+
+Then there are the parts of the 80% that are not engineering at all.
+
+**Data definitions.** In most large organizations, "customer," "active account," and "revenue" mean different things in different systems, and the reconciliation lives in the heads of a few analysts. An agent with perfect tool access will faithfully join two tables that should never be joined. Gartner found [63% of organizations either lack or are unsure whether they have the right data management practices for AI](https://www.gartner.com/en/newsroom/press-releases/2025-02-26-lack-of-ai-ready-data-puts-ai-projects-at-risk), and predicts that through 2026 organizations will abandon 60% of AI projects unsupported by AI-ready data. No amount of model capability fixes a semantic disagreement between two departments. That takes meetings.
+
+**Accountability.** Somebody has to sign off when the agent's output goes to a customer, a regulator, or the general ledger. Klarna is the cautionary tale here: after heavily promoting AI replacing customer service work, its CEO said in 2025 that [cost had been "a too predominant evaluation factor"](https://www.entrepreneur.com/business-news/klarna-ceo-reverses-course-by-hiring-more-humans-not-ai/491396), quality had suffered, and the company began hiring humans again. The model did not change. What changed was the organization's understanding of what it was accountable for.
+
+## What I would do instead
+
+If I were advising an enterprise on this today, this is the order I would work in:
+
+- **Treat Stage 1 as a sensor, not a strategy.** Shadow AI usage tells you exactly which workflows people find painful enough to route around. Mine it for the Stage 3 backlog instead of trying to stamp it out.
+- **Prefer headless to new interfaces.** Every UI you build is a product you now own. A pipeline with one model step and strict validators has a fraction of the surface area and replaces work that was manual anyway.
+- **Keep MCP catalogs small and tokens narrow.** Fewer tools per agent, scoped per task, with on-behalf-of identity rather than shared service accounts. Load tools on demand. Assume every tool output is untrusted input.
+- **Measure pass^k, not pass@1.** If an agent works 9 times out of 10 in the demo, it is a Stage 1 tool, not a Stage 4 system. Build the eval harness before the agent.
+- **Build the undo button before granting autonomy.** Classify actions as reversible, compensable, or irreversible. Only the first category gets autonomy by default.
+- **Fund the boring 80% explicitly.** Data contracts, review capacity, deployment automation, and a named owner per agent. If the business case only counts code generation savings, it is counting the part that was already cheap.
+
+## The valleys are the work
+
+The smooth line on the vendor slide is appealing because it suggests transformation is a matter of buying the next tier. The evidence suggests the opposite. Each peak is real and worth standing on, and the climb to the next one starts by going down: taking on integration cost, building verification, and forcing the organizational decisions that the previous stage let you avoid.
+
+The organizations in McKinsey's 6% are not the ones with the best models. Everyone has the same models. They are the ones that were willing to walk into the valleys on purpose.
